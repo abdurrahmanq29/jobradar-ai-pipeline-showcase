@@ -1,0 +1,23 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Secrets & Environment
+.env
+.env.*
+*.pem
+*.key
+
+# Local Data & Artifacts (never commit in showcase)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.pdf
+data/
+logs/
+backups/
