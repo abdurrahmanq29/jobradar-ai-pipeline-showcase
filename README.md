@@ -6,7 +6,57 @@ JobRadar is a local-first job discovery, 3-tier compatibility scoring, translati
 
 It aggregates postings from **13 connector types** (`20` preconfigured sources) into SQLite (`WAL` + `FTS5`), scores roles out of `100` using a **3-tier engine** (`HYBRID_LLM` → local CPU ONNX `SEMANTIC_CPU` → `DETERMINISTIC_ONLY`), routes cloud calls through a **6-provider free LLM failover pool**, auto-translates German postings to English, and drafts zero-fabrication English and German DIN-5008 cover letters.
 
-![JobRadar v0.3.0 Pipeline Architecture](assets/01_jobradar_pipeline.png)
+```mermaid
+flowchart LR
+    subgraph SRC["1. 13 Connectors (20 Sources)"]
+        PUB["Official APIs<br/>Bundesagentur v6/v4<br/>WorkingStudentJobs"]
+        ATS["Direct Employer ATS<br/>Workday · SmartRecruiters<br/>Greenhouse · Lever · Personio"]
+        MAIL["Passive & Manual<br/>stdlib IMAP Alert Inbox<br/>University SSR + 1-Click URL"]
+    end
+
+    subgraph PIPE["2. 6-Stage Pipeline & 3-Tier Scorer"]
+        CLEAN["Stages 1-4: Clean & Gate<br/>Geo PLZ (10,815) · Dedup<br/>CEFR + MiLoV5 + DE/EN Parser"]
+        SCORE["Stage 5: 0-100 Rubric (605 Scored)<br/>Tier 1: HYBRID_LLM (28)<br/>Tier 2: SEMANTIC_CPU ONNX (534)<br/>Tier 3: DETERMINISTIC_ONLY (43)"]
+        TRANS["Stage 6: Expiry, DE->EN Cache<br/>& Live SSE Push"]
+    end
+
+    subgraph UI["3. React 19 Zero-Fabrication Studio"]
+        FEED["Radar Feed & Kanban<br/>AUTO -> EN Toggle Pills<br/>ScoringMethodBadge + LlmHealthPanel"]
+        STUDIO["Zero-Fabrication Studio<br/>EN & DE DIN-5008 Letters<br/>Check 3A Claim Auditor + 3B Critic"]
+    end
+
+    subgraph STORE["4. Local Storage & Privacy Guard"]
+        DB[("SQLite WAL + FTS5<br/>18 Tables · 1,041 Jobs<br/>59 Cached Translations")]
+        PII["PII Redactor & Egress Guard<br/>untrusted_job_posting Sandbox<br/>PRIVACY_LOCAL_ONLY Lock"]
+    end
+
+    PUB --> CLEAN
+    ATS --> CLEAN
+    MAIL --> CLEAN
+    CLEAN --> SCORE --> TRANS
+    TRANS --> DB
+    SCORE <--> PII
+    TRANS -->|"SSE"| FEED
+    DB --> FEED
+    DB --> STUDIO
+
+    classDef src fill:#1e3a5f,stroke:#60a5fa,color:#f8fafc,stroke-width:2px
+    classDef pipe fill:#3b1f5e,stroke:#c084fc,color:#f8fafc,stroke-width:2px
+    classDef ui fill:#14453d,stroke:#34d399,color:#f8fafc,stroke-width:2px
+    classDef guard fill:#5c340a,stroke:#fbbf24,color:#f8fafc,stroke-width:2px
+    classDef store fill:#1e293b,stroke:#94a3b8,color:#f8fafc,stroke-width:2px
+
+    class PUB,ATS,MAIL src
+    class CLEAN,SCORE,TRANS pipe
+    class FEED,STUDIO ui
+    class PII guard
+    class DB store
+
+    style SRC fill:none,stroke:#60a5fa,stroke-width:2px,stroke-dasharray:5 5
+    style PIPE fill:none,stroke:#c084fc,stroke-width:2px,stroke-dasharray:5 5
+    style UI fill:none,stroke:#34d399,stroke-width:2px,stroke-dasharray:5 5
+    style STORE fill:none,stroke:#fbbf24,stroke-width:2px,stroke-dasharray:5 5
+```
 
 ---
 
@@ -26,7 +76,34 @@ It aggregates postings from **13 connector types** (`20` preconfigured sources) 
 
 ## 6-Provider LLM Failover Pool & 3-Tier Scoring
 
-![6-Provider LLM Failover and 3-Tier Scoring](assets/02_llm_failover_and_scoring.png)
+```mermaid
+flowchart LR
+    GOV["AdaptiveQuotaGovernor<br/>20% Interactive Reserve<br/>300s Cooldown on 401/402/404/429"]
+
+    subgraph CLOUD["6-Provider Free Cloud Failover Cascade (€0.00/mo)"]
+        P1["1. OpenRouter<br/>openrouter/free"] --> P2["2. Groq<br/>Llama 3.3"] --> P3["3. Mistral<br/>DE/EN Strong"] --> P4["4. Cerebras<br/>Fast Free Tier"] --> P5["5. GitHub Models<br/>Token-Scoped"] --> P6["6. Gemini<br/>500 RPD Native JSON"]
+    end
+
+    subgraph LOCAL["Zero-Egress Local Fallbacks"]
+        OLL["7. Local Ollama<br/>127.0.0.1"] --> ONNX["SEMANTIC_CPU (88.3%)<br/>ONNX fastembed MiniLM-L12-v2"] --> DET["DETERMINISTIC_ONLY (7.1%)<br/>Offline Taxonomy + Rubric"]
+    end
+
+    GOV --> P1
+    P6 -->|"Pool Exhausted / Cooldown"| OLL
+
+    classDef gov fill:#5c340a,stroke:#fbbf24,color:#f8fafc,stroke-width:2px
+    classDef cloud fill:#1e3a5f,stroke:#60a5fa,color:#f8fafc,stroke-width:2px
+    classDef local fill:#14453d,stroke:#34d399,color:#f8fafc,stroke-width:2px
+    classDef det fill:#1e293b,stroke:#94a3b8,color:#f8fafc,stroke-width:2px
+
+    class GOV gov
+    class P1,P2,P3,P4,P5,P6 cloud
+    class OLL,ONNX local
+    class DET det
+
+    style CLOUD fill:none,stroke:#60a5fa,stroke-width:2px,stroke-dasharray:5 5
+    style LOCAL fill:none,stroke:#34d399,stroke-width:2px,stroke-dasharray:5 5
+```
 
 ---
 

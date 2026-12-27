@@ -30,9 +30,21 @@ flowchart TD
     S1 --> S2["Stage 2: Normalize (Geo PLZ, CEFR Tier, MiLoV5 Wage/Hours, Work Mode)"]
     S2 --> S3["Stage 3: Deduplicate (Canonical URL + Fuzzy Company/Title Hash)"]
     S3 --> S4["Stage 4: Section-Aware Requirement Parser (DE/EN Tasks, Must/Nice)"]
-    S4 --> S5["Stage 5: 3-Tier Scorer (Pass-1B Pre-Rank -> HYBRID_LLM -> SEMANTIC_CPU -> DETERMINISTIC)"]
+    S4 --> S5["Stage 5: 3-Tier Scorer (Pass-1B -> HYBRID_LLM -> SEMANTIC_CPU -> DETERMINISTIC)"]
     S5 --> S6["Stage 6: Expiry Check, 3-Tier Translation Cache & SSE Notify"]
-    S6 --> DB[("SQLite WAL + FTS5 (1,041 Jobs / 605 Scored)")]
+    S6 --> DB[("SQLite WAL + FTS5<br/>1,041 Jobs / 605 Scored")]
+
+    classDef trigger fill:#1e3a5f,stroke:#60a5fa,color:#f8fafc,stroke-width:2px
+    classDef guard fill:#5c340a,stroke:#fbbf24,color:#f8fafc,stroke-width:2px
+    classDef core fill:#14453d,stroke:#34d399,color:#f8fafc,stroke-width:2px
+    classDef ai fill:#3b1f5e,stroke:#c084fc,color:#f8fafc,stroke-width:2px
+    classDef store fill:#1e293b,stroke:#94a3b8,color:#f8fafc,stroke-width:2px
+
+    class S0,S1 trigger
+    class LOCK guard
+    class S2,S3,S4,S6 core
+    class S5 ai
+    class DB store
 ```
 
 ### 3-Tier Scoring Cascade (`evaluate_job_three_tier`)
@@ -52,17 +64,24 @@ sequenceDiagram
     participant Gov as AdaptiveQuotaGovernor
     participant Pool as OpenRouter -> Groq -> Mistral -> Cerebras -> GitHub -> Gemini -> Ollama
 
-    Caller->>Redact: Profile dict + Raw job posting
-    Redact->>Client: Scrubbed profile + <untrusted_job_posting>
-    Client->>Gov: can_use_provider(provider, is_interactive)
-    alt Configured, under RPD cap & not in 300s cooldown
-        Gov-->>Client: Allowed
-        Client->>Pool: POST (json_object + fence strip / Gemini JSON)
-        Pool-->>Client: Structured JSON (or 401/402/404/429)
-        Client->>Gov: Log ai_usage_ledger or record 300s cooldown
-        Client-->>Caller: Validated Pydantic model
-    else Exhausted / Cooldown / PRIVACY_LOCAL_ONLY
-        Gov-->>Client: Cascade to next provider -> Ollama -> SEMANTIC_CPU
+    rect rgba(245, 158, 11, 0.12)
+        Note over Caller,Client: Phase 1 — Recursive PII Redaction & Prompt Sandboxing
+        Caller->>Redact: Profile dict + Raw job posting
+        Redact->>Client: Scrubbed profile + untrusted_job_posting envelope
+    end
+
+    rect rgba(59, 130, 246, 0.12)
+        Note over Client,Pool: Phase 2 — Quota Governance & 6-Provider Failover
+        Client->>Gov: can_use_provider(provider, is_interactive)
+        alt Configured, under RPD cap & not in 300s cooldown
+            Gov-->>Client: Allowed
+            Client->>Pool: POST (json_object + fence strip / Gemini JSON)
+            Pool-->>Client: Structured JSON (or 401/402/404/429)
+            Client->>Gov: Log ai_usage_ledger or record 300s cooldown
+            Client-->>Caller: Validated Pydantic model
+        else Exhausted / Cooldown / PRIVACY_LOCAL_ONLY
+            Gov-->>Client: Cascade to next provider -> Ollama -> SEMANTIC_CPU
+        end
     end
 ```
 
