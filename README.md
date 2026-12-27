@@ -1,95 +1,53 @@
-# JobRadar — AI-Assisted Working Student Job Discovery & Application Pipeline
+# JobRadar (`v0.3.0`) — Local-First AI Job Discovery & Zero-Fabrication Studio
 
-> **Project Status:** Personal Build (December 2026) — Private source code; public architecture and technical walkthrough showcase.
+> **Project Status:** Personal Build (`v0.3.0`, Dec 2026) — Private source code; public architecture, telemetry, and engineering walkthrough showcase.
 
-JobRadar is a local-first job discovery, compatibility scoring, translation, and application-drafting platform built for a university engineering student searching for *Werkstudent*, *SHK*, and *WHK* roles across a regional commuter corridor (`<= 15.0 km`, `<= 30 min` transit) and Remote Germany.
+JobRadar is a local-first job discovery, 3-tier compatibility scoring, translation, and application-drafting platform built for an engineering student searching for *Werkstudent*, *SHK*, and *WHK* roles across a regional commuter corridor (`<= 15.0 km`, `<= 30 min` transit) and Remote Germany.
 
-It aggregates postings from 13 connector types (20 preconfigured sources), deduplicates and normalizes them into SQLite (`WAL` + `FTS5`), scores every role out of 100 using an evidence-cited 6-dimension rubric, auto-translates non-English job ads into English with a 3-tier cached translator, and generates zero-fabrication English and German DIN-5008 cover letters plus CV tailoring diffs.
+It aggregates postings from **13 connector types** (`20` preconfigured sources) into SQLite (`WAL` + `FTS5`), scores roles out of `100` using a **3-tier engine** (`HYBRID_LLM` → local CPU ONNX `SEMANTIC_CPU` → `DETERMINISTIC_ONLY`), routes cloud calls through a **6-provider free LLM failover pool**, auto-translates German postings to English, and drafts zero-fabrication English and German DIN-5008 cover letters.
 
----
-
-## Author's Role
-
-**Abdur Rahman** architected the modular FastAPI + SQLite + React system, directed AI-assisted implementation under strict file-size and type-safety gates, debugged real-world ATS/government API quirks (such as Bundesagentur v6 pagination and job-type codes), and verified every subsystem through automated test suites (`pytest`, `Vitest`, `ruff`, and `mypy --strict`).
+![JobRadar v0.3.0 Pipeline Architecture](assets/01_jobradar_pipeline.png)
 
 ---
 
-## Verified Snapshot & Metrics
+## Verified `v0.3.0` Snapshot & Metrics
 
 | Metric | Verified Value |
 | :--- | :--- |
-| **Ingested / Deduplicated Jobs** | 542 raw listings deduplicated into **531 unique jobs** (`483` scored) |
-| **Connector Types / Configured Sources** | **13 connector types** powering **20 preconfigured sources** |
-| **Database Schema** | SQLite 3.45+ (`WAL`, `FTS5`), **18 relational tables** + `jobs_fts` (migrations `001`–`003`) |
-| **Automated Test Suite** | **158 passing tests** (`156` pytest at `91.74%` backend coverage + `2` Vitest E2E journeys) |
-| **Static Analysis & Limits** | `ruff` 0 errors, `mypy --strict` 0 errors (`120` files), `tsc` & `eslint` 0 errors |
-| **Operating Cost** | `€0.00/mo` (free-tier Gemini/Groq failover + local Ollama + deterministic fallback) |
+| **Ingested Corpus** | **`1,041` jobs** across **`26` scan runs** and **`59` cached DE→EN translations** |
+| **3-Tier Scoring Breakdown** | **`605` scored jobs**: `534` `SEMANTIC_CPU` (`88.3%`), `43` `DETERMINISTIC_ONLY` (`7.1%`), `28` `HYBRID_LLM` (`4.6%`) |
+| **Free Cloud LLM Pool** | **6-provider failover** (`OpenRouter → Groq → Mistral → Cerebras → GitHub Models → Gemini` + local `Ollama`) |
+| **Local Semantic Model** | CPU-only ONNX `fastembed` (`paraphrase-multilingual-MiniLM-L12-v2`, zero API cost) |
+| **Automated Test Suite** | **`182 / 182` passing tests** (`180/180` `pytest` at `92%` coverage + `2/2` Vitest E2E journeys) |
+| **Static Analysis & Limits** | `ruff` 0 errors, `mypy --strict` 0 errors across **`124` files**, `tsc` & `eslint` 0 errors |
+| **Operating Cost** | **`€0.00/mo`** (free cloud failover + local ONNX embeddings + deterministic fallback) |
 
 ---
 
-## High-Level Architecture
+## 6-Provider LLM Failover Pool & 3-Tier Scoring
 
-```mermaid
-flowchart LR
-    subgraph Ingestion["13 Connectors (20 Sources)"]
-        A1["Official APIs (Bundesagentur v6, WorkingStudentJobs)"]
-        A2["Direct ATS (Workday, SmartRecruiters, Greenhouse, Lever, Personio, SAP RSS)"]
-        A3["Passive & Manual (IMAP Job Alerts, Sitemap JSON-LD, University SSR, URL Paste)"]
-    end
-
-    subgraph Pipeline["6-Stage Scan Pipeline (SingleFlightScanLock)"]
-        P1["Fetch & Rate Limit"] --> P2["Normalize (Geo, CEFR, Wage, Hours)"]
-        P2 --> P3["Deduplicate (URL & Fuzzy Hash)"]
-        P3 --> P4["Prefilter & Hard Rules"]
-        P4 --> P5["6-Dimension 0-100 Scorer"]
-        P5 --> P6["Expiry Check & SSE Notify"]
-    end
-
-    subgraph Storage["Local Storage"]
-        DB[("SQLite WAL + FTS5\n(18 Tables + translation_cache)")]
-    end
-
-    subgraph AI["AI & Safety Layer"]
-        RED["PII Redactor & Prompt Sandbox"]
-        LLM["StructuredLLMClient\n(Gemini / Groq / Ollama)"]
-        GOV["AdaptiveQuotaGovernor\n(20% Interactive Reserve)"]
-        AUD["Deterministic Claim Auditor\n+ Entailment Critic"]
-        TR["3-Tier DE-to-EN Translator\n(GTX -> LLM -> Glossary)"]
-    end
-
-    subgraph UI["React 19 + TypeScript UI"]
-        U1["Radar Feed (AUTO -> EN)"]
-        U2["Slide-Over Job Studio"]
-        U3["Kanban & Table Tracker"]
-    end
-
-    Ingestion --> Pipeline
-    Pipeline --> DB
-    DB --> AI
-    RED --> LLM
-    GOV --> LLM
-    LLM --> AUD
-    DB --> UI
-    AI --> UI
-```
+![6-Provider LLM Failover and 3-Tier Scoring](assets/02_llm_failover_and_scoring.png)
 
 ---
 
-## Core Engineering Highlights
+## Core Engineering Highlights (`v0.3.0`)
 
-1. **13 Production Connectors Without Fragile Scraping:** Combines official APIs (`Bundesagentur v6`, `WorkingStudentJobs`), direct employer ATS feeds (`Workday CXS`, `SmartRecruiters`, `Greenhouse`, `Lever`, `Personio XML`, `SAP SuccessFactors RSS`, `Sitemap JSON-LD`), polite university SSR parsing, and a stdlib `imaplib` Job Alert inbox parser for commercial portals that block direct HTTP scraping.
-2. **Deterministic 6-Dimension 0–100 Rubric:** Separates LLM requirement extraction from deterministic score math. Every matched skill or task must cite a valid `evidence_id` from the candidate's active CV bundle; uncited claims are downgraded to `missing` automatically.
-3. **Zero-Fabrication Application Studio:** Cover letters and CV tailoring suggestions pass a zero-token **Deterministic Claim Auditor** (verifying citations, numeric metrics, quarantined skills, and honest growth-bridge phrasing) followed by a job-blind entailment check.
-4. **Adaptive Multi-Provider LLM Routing & Privacy:** `StructuredLLMClient` normalizes strict Pydantic JSON schemas across Gemini, Groq, and local Ollama while `AdaptiveQuotaGovernor` tracks daily RPD limits in SQLite, holds a 20% interactive reserve, and enforces HTTP 429 cooldowns. `PRIVACY_LOCAL_ONLY` blocks all non-loopback egress.
-5. **3-Tier Cached Auto-Translator:** Translates German job titles, descriptions, and cover-letter previews to English via free zero-key GTX → LLM fallback → offline German job-ad glossary, cached in SQLite `translation_cache`.
+1. **6-Provider Free Cloud Failover + Live Health Panel:** `StructuredLLMClient` cascades across `OpenRouter → Groq → Mistral → Cerebras → GitHub Models → Gemini` (plus local `Ollama`) with per-provider daily RPD caps, `20%` interactive reserve, `300s` cooldowns on HTTP `401`/`402`/`404`/`429`, `json_object` + markdown-fence stripping, and live observability via `GET /api/v1/system/llm-health` and `LlmHealthPanel`.
+2. **Local CPU Multilingual Semantic Matching (`SEMANTIC_CPU`):** Combines a bilingual DE/EN section-aware `requirement_parser.py` with lazy thread-safe ONNX `fastembed` embeddings (`paraphrase-multilingual-MiniLM-L12-v2`) to score `88.3%` of jobs cross-lingually on CPU at `$0` API spend, reserving cloud LLM quota for Pass-1B top pre-ranked candidates.
+3. **13 Production Connectors Without Fragile Scraping:** Official APIs (`Bundesagentur v6`, `WorkingStudentJobs`), direct employer ATS feeds (`Workday CXS`, `SmartRecruiters`, `Greenhouse`, `Lever`, `Personio XML`, `SAP SuccessFactors RSS`, `Sitemap JSON-LD`), university SSR, and a passive `imaplib` Job Alert inbox parser.
+4. **Calibrated 6-Dimension 0–100 Rubric & Dealbreaker Guards:** Separates requirement extraction from deterministic math. Every matched skill or task must cite a valid CV `evidence_id`; out-of-radius onsite/hybrid roles or unmet German CEFR levels (`B1`–`C2`) cap scores at `39/100`, while thin/bot-protected listings (`< 40` chars) cap at `45/100`.
+5. **Zero-Fabrication Application Studio:** Drafts EN and DE DIN-5008 cover letters and CV tailoring diffs verified by a zero-token **Deterministic Claim Auditor** (Check 3A) and a job-blind **Entailment Critic** (Check 3B) before marking any document `VERIFIED`.
 
 ---
 
 ## Showcase Documentation
 
-- [**System Architecture (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md) — Connector registry, 6-stage pipeline, SQLite schema, 6-dimension rubric math, LLM quota governor, PII redaction, and claim auditor internals.
-- [**Engineering Walkthrough (`docs/WALKTHROUGH.md`)**](docs/WALKTHROUGH.md) — End-to-end data flow, empirical German job-market edge cases solved, UI workflows, and verification gate evidence.
+- [**System Architecture (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md) — 6-provider LLM pool, 3-tier semantic/LLM scorer, SQLite `WAL`+`FTS5` migrations (`001`–`004`), PII redaction, and claim auditor internals.
+- [**Engineering Walkthrough & Proof (`docs/WALKTHROUGH.md`)**](docs/WALKTHROUGH.md) — End-to-end flow, sanitized `GET /api/v1/system/llm-health` and 6-dimension rubric JSON contracts, empirical fixes, and `182/182` test proof.
 
 ---
 
-*Note: This repository intentionally contains architecture and walkthrough documentation only. Source code, candidate CV data, API keys, and local SQLite databases remain private.*
+## Author & Role
+
+**Abdur Rahman** — Systems Builder & Developer.
+Architected the modular FastAPI + SQLite + React 19 platform, engineered the 6-provider free LLM failover pool and local ONNX `fastembed` semantic scorer, enforced strict file-size and `mypy --strict` gates across `124` Python files, and verified all releases with `182` automated tests.
